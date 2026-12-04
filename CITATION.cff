@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use this service, please cite it as below, and cite PubChem for the data."
+title: "PubChem bioactivity: a small web service for the bioactivity data of a compound"
+type: software
+authors:
+  - family-names: Martens
+    given-names: Marvin
+    orcid: "https://orcid.org/0000-0003-2230-0840"
+    affiliation: "Department of Translational Genomics, Maastricht University"
+version: 0.1.0
+date-released: "2026-12-04"
+license: MIT
+repository-code: "https://github.com/VHP4Safety/pubchem-bioactivity"
+url: "https://pubchem-bioactivity.vhp4safety.nl"
+keywords:
+  - PubChem
+  - bioactivity
+  - bioassay
+  - VHP4Safety
+references:
+  - type: article
+    title: "PubChem 2025 update"
+    authors:
+      - family-names: Kim
+        given-names: Sunghwan
+      - name: "et al."
+    journal: "Nucleic Acids Research"
+    volume: 53
+    issue: D1
+    start: D1516
+    end: D1525
+    year: 2025
+    doi: "10.1093/nar/gkae1059"

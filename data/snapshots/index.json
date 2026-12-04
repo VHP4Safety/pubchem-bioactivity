@@ -1,0 +1,56 @@
+{
+  "2244": {
+    "title": "Aspirin",
+    "names": [
+      "Aspirin",
+      "acetylsalicylic acid",
+      "aspirin"
+    ],
+    "retrieved_at": "2026-12-04T10:50:48+00:00",
+    "upstream_url": "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/2244/assaysummary/CSV",
+    "n_rows": 6201
+  },
+  "6623": {
+    "title": "Bisphenol A",
+    "names": [
+      "BPA",
+      "Bisphenol A",
+      "bisphenol A"
+    ],
+    "retrieved_at": "2026-12-04T10:50:51+00:00",
+    "upstream_url": "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/6623/assaysummary/CSV",
+    "n_rows": 5223
+  },
+  "6758": {
+    "title": "Rotenone",
+    "names": [
+      "Rotenone",
+      "rotenone"
+    ],
+    "retrieved_at": "2026-12-04T10:50:54+00:00",
+    "upstream_url": "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/6758/assaysummary/CSV",
+    "n_rows": 3903
+  },
+  "445643": {
+    "title": "Tacrolimus",
+    "names": [
+      "FK506",
+      "Tacrolimus",
+      "tacrolimus"
+    ],
+    "retrieved_at": "2026-12-04T10:50:56+00:00",
+    "upstream_url": "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/445643/assaysummary/CSV",
+    "n_rows": 1324
+  },
+  "657298": {
+    "title": "Propylthiouracil",
+    "names": [
+      "PTU",
+      "Propylthiouracil",
+      "propylthiouracil"
+    ],
+    "retrieved_at": "2026-12-04T10:50:59+00:00",
+    "upstream_url": "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/cid/657298/assaysummary/CSV",
+    "n_rows": 4562
+  }
+}

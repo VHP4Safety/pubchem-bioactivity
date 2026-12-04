@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PubChem bioactivity</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>PubChem bioactivity</h1>
+    <p>Look up a compound and see every PubChem assay it was tested in, with outcome, target
+      and activity value. Data from <a href="https://pubchem.ncbi.nlm.nih.gov/">PubChem</a>.
+      API documentation: <a href="/docs">/docs</a>.</p>
+  </header>
+
+  <main>
+    <form id="lookup">
+      <div class="field">
+        <label for="query">Compound name or PubChem CID</label>
+        <input id="query" name="query" required maxlength="200" placeholder="e.g. bisphenol A or 6623" value="bisphenol A">
+      </div>
+
+      <div class="field">
+        <label for="outcome">Outcome</label>
+        <select id="outcome" name="outcome">
+        <option value="">all</option>
+        <option value="active">active</option>
+        <option value="inactive">inactive</option>
+        <option value="inconclusive">inconclusive</option>
+        <option value="unspecified">unspecified</option>
+        </select>
+      </div>
+
+      <label class="check"><input type="checkbox" id="with_target"> only rows with a target</label>
+
+      <button type="submit">Search</button>
+    </form>
+
+    <p id="status" role="status" aria-live="polite"></p>
+
+    <section id="result" hidden>
+      <h2 id="compound"></h2>
+      <p id="summary"></p>
+      <p><a id="csv" href="#">Download as CSV</a></p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">AID</th>
+              <th scope="col">Outcome</th>
+              <th scope="col">Target</th>
+              <th scope="col">Activity</th>
+              <th scope="col">Value (µM)</th>
+              <th scope="col">Assay</th>
+              <th scope="col">Type</th>
+              <th scope="col">PMID</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p id="more"></p>
+      <p id="provenance" class="small"></p>
+    </section>
+  </main>
+
+  <footer class="small">
+    Example service for the VHP4Safety workshop on adding tools to the Virtual Human Platform.
+    Please cite PubChem when you use these data.
+  </footer>
+  <script src="/static/app.js"></script>
+</body>
+</html>

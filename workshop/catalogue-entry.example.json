@@ -1,0 +1,85 @@
+{
+  "id": "pubchem_bioactivity",
+  "service": "PubChem bioactivity",
+  "description": "A small web service that returns the bioactivity data PubChem holds for one compound: every assay it was tested in, the outcome, the protein target and the activity value. Look a compound up by name or PubChem CID and get JSON, CSV or a table in the browser.",
+  "stage": "https://vhp4safety.github.io/glossary#VHP0000153",
+  "substage": "https://vhp4safety.github.io/glossary#VHP0000148",
+  "screenshot": "pubchem_bioactivity.png",
+  "url": "https://pubchem-bioactivity.vhp4safety.nl/",
+  "doi": "",
+  "release_notes": "https://github.com/VHP4Safety/pubchem-bioactivity/releases",
+  "developed-by-VHP": "true",
+  "instance": {
+    "deployment_docs": "https://github.com/VHP4Safety/pubchem-bioactivity#run-it",
+    "type": "internal",
+    "vhp-platform": "Development",
+    "url": "https://pubchem-bioactivity.vhp4safety.nl/",
+    "license": "MIT",
+    "version": "0.1.0",
+    "source": "https://github.com/VHP4Safety/pubchem-bioactivity",
+    "docker": "https://github.com/VHP4Safety/pubchem-bioactivity/pkgs/container/pubchem-bioactivity",
+    "TRL": "TRL 4 - technology validated in lab"
+  },
+  "provider": {
+    "contact": {
+      "name": "Marvin Martens",
+      "email": "marvin.martens@maastrichtuniversity.nl",
+      "vhp-partner": "Maastricht University"
+    },
+    "name": "Department of Translational Genomics, Maastricht University",
+    "url": "https://www.maastrichtuniversity.nl/research/translational-genomics"
+  },
+  "access": {
+    "API": "REST",
+    "login": "No",
+    "packages": {
+      "R": "",
+      "Python": ""
+    }
+  },
+  "intro": {
+    "title": "",
+    "url": ""
+  },
+  "peertube": {
+    "title": "",
+    "url": ""
+  },
+  "demo": {
+    "title": "Search page with a results table",
+    "url": "https://pubchem-bioactivity.vhp4safety.nl/"
+  },
+  "workflow": {
+    "title": "",
+    "url": ""
+  },
+  "ELIXIR": {
+    "biotools": "",
+    "tess": "",
+    "fairsharing": ""
+  },
+  "Other": {
+    "wikipedia": "PubChem",
+    "rsd": ""
+  },
+  "NAM-validation": {
+    "NAM-stage-1": "no",
+    "NAM-stage-2": "no",
+    "NAM-stage-3": "no",
+    "NAM-stage-4": "no",
+    "NAM-stage-5": "no"
+  },
+  "VHP-persona": {
+    "persona-1": "false",
+    "persona-2": "false",
+    "persona-3": "false"
+  },
+  "regulatory-question": {
+    "1a": "false",
+    "1b": "false",
+    "2a": "false",
+    "2b": "false",
+    "3a": "false",
+    "3b": "false"
+  }
+}
