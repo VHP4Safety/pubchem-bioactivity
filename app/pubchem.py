@@ -14,7 +14,7 @@ import io
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -61,40 +61,48 @@ class Unavailable(PubChemError):
     status_code = 503
 
 
+_MISSING = object()  # cache marker for "PubChem says this does not exist"
+
+
 @dataclass
 class BioactivityResult:
     cid: int
     title: str | None
-    csv_text: str  # raw assay summary CSV; parsed per request to keep the cache small
+    csv_gz: bytes  # gzip-compressed assay summary CSV; ~9x smaller than the text
     source: str  # "pubchem" or "snapshot"
     retrieved_at: str
     upstream_url: str
 
-    def rows(self) -> list[dict]:
-        return parse_assay_summary(self.csv_text)
 
-
-@dataclass
 class _Limiter:
-    """At most `concurrency` calls in flight, and at least `interval` seconds between starts."""
+    """At most `concurrency` calls in flight, at least `interval` seconds between starts, and
+    at most `max_waiting` callers queued; beyond that the caller gets Unavailable at once."""
 
-    concurrency: int
-    interval: float
-    _sem: asyncio.Semaphore = field(init=False)
-    _lock: asyncio.Lock = field(init=False)
-    _last: float = field(init=False, default=0.0)
-
-    def __post_init__(self):
-        self._sem = asyncio.Semaphore(self.concurrency)
+    def __init__(self, concurrency: int, interval: float, max_waiting: int):
+        self._interval = interval
+        self._sem = asyncio.Semaphore(concurrency)
         self._lock = asyncio.Lock()
+        self._last = 0.0
+        self._waiting = 0
+        self._max_waiting = max_waiting
 
     async def __aenter__(self):
-        await self._sem.acquire()
-        async with self._lock:
-            wait = self._last + self.interval - time.monotonic()
-            if wait > 0:
-                await asyncio.sleep(wait)
-            self._last = time.monotonic()
+        if self._waiting >= self._max_waiting:
+            raise Unavailable("The service is busy; please try again in a minute")
+        self._waiting += 1
+        try:
+            await self._sem.acquire()
+        finally:
+            self._waiting -= 1
+        try:
+            async with self._lock:
+                wait = self._last + self._interval - time.monotonic()
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                self._last = time.monotonic()
+        except BaseException:
+            self._sem.release()  # never leak a slot when cancelled while waiting
+            raise
 
     async def __aexit__(self, *exc):
         self._sem.release()
@@ -153,11 +161,10 @@ class Snapshots:
         path = self.directory / f"CID{cid}.csv.gz"
         if meta is None or not path.exists():
             return None
-        text = gzip.decompress(path.read_bytes()).decode("utf-8")
         return BioactivityResult(
             cid=cid,
             title=meta.get("title"),
-            csv_text=text,
+            csv_gz=path.read_bytes(),
             source="snapshot",
             retrieved_at=meta.get("retrieved_at", ""),
             upstream_url=meta.get("upstream_url", ""),
@@ -173,14 +180,18 @@ class PubChemClient:
             transport=transport,
             headers={"User-Agent": "pubchem-bioactivity (VHP4Safety workshop service)"},
         )
-        self._limiter = _Limiter(settings.max_concurrency, settings.min_interval_seconds)
-        # Sized in bytes of CSV text, so one very large compound cannot exhaust memory.
-        self._cache: TTLCache = TTLCache(
-            maxsize=settings.cache_bytes,
-            ttl=settings.cache_ttl_seconds,
-            getsizeof=lambda r: max(len(r.csv_text), 1),
+        self._limiter = _Limiter(
+            settings.max_concurrency, settings.min_interval_seconds, settings.max_waiting
         )
-        self._titles: TTLCache = TTLCache(maxsize=1000, ttl=settings.cache_ttl_seconds)
+        self._paused_until = 0.0
+        ttl = settings.cache_ttl_seconds
+        # Sized in compressed bytes, so a few very large compounds cannot exhaust memory.
+        self._cache: TTLCache = TTLCache(
+            maxsize=settings.cache_bytes, ttl=ttl, getsizeof=lambda r: max(len(r.csv_gz), 1)
+        )
+        self._parsed: TTLCache = TTLCache(maxsize=4, ttl=ttl)  # parsed rows of recent compounds
+        self._titles: TTLCache = TTLCache(maxsize=2000, ttl=ttl)  # also remembers missing CIDs
+        self._names: TTLCache = TTLCache(maxsize=2000, ttl=ttl)  # also remembers unknown names
         # Bounded too: an evicted lock only means a rare duplicate upstream call.
         self._key_locks: TTLCache = TTLCache(maxsize=1000, ttl=600)
         self.snapshots = Snapshots(settings.snapshot_dir)
@@ -189,11 +200,19 @@ class PubChemClient:
     async def aclose(self):
         await self._http.aclose()
 
-    async def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
-        """One upstream call with rate limiting and retries on 503 / network errors.
+    def _pause(self, reason: str):
+        self._paused_until = time.monotonic() + self.settings.pause_seconds
+        log.warning("PubChem asked us to slow down (%s); pausing upstream calls", reason)
 
-        Returns the response for 2xx and 404; raises Unavailable or PubChemError otherwise.
+    async def _request(self, method: str, path: str, **kwargs) -> tuple[int, bytes]:
+        """One upstream call, rate limited, with the body capped in size.
+
+        Returns (status, body) for 200 and 404. Raises Unavailable when PubChem is down, busy or
+        throttling us: then all calls pause for a while instead of retrying, and the caller falls
+        back to a snapshot where one exists.
         """
+        if time.monotonic() < self._paused_until:
+            raise Unavailable("PubChem is busy right now; please try again in a minute")
         url = f"{self.base}{path}"
         last_problem = "no response"
         for attempt in range(self.settings.max_retries + 1):
@@ -203,54 +222,76 @@ class PubChemClient:
                 async with self._limiter:
                     self.upstream_calls += 1
                     started = time.monotonic()
-                    resp = await self._http.request(method, url, **kwargs)
-                log.info(
-                    "upstream %s %s -> %s in %.2fs (%s)",
-                    method,
-                    path,
-                    resp.status_code,
-                    time.monotonic() - started,
-                    resp.headers.get("X-Throttling-Control", "-"),
-                )
-            except httpx.TransportError as exc:
-                last_problem = f"{type(exc).__name__}"
+                    async with self._http.stream(method, url, **kwargs) as resp:
+                        body = bytearray()
+                        async for chunk in resp.aiter_bytes():
+                            body += chunk
+                            if len(body) > self.settings.max_response_bytes:
+                                raise PubChemError("PubChem's answer is too large to serve")
+            except httpx.TransportError as exc:  # network trouble: retry a little
+                last_problem = type(exc).__name__
                 log.warning("upstream %s %s failed: %s", method, path, last_problem)
                 continue
+            throttle = resp.headers.get("X-Throttling-Control", "")
+            log.info(
+                "upstream %s %s -> %s in %.2fs (%s)",
+                method,
+                path,
+                resp.status_code,
+                time.monotonic() - started,
+                throttle or "-",
+            )
+            if "Black" in throttle.split("Service status")[0]:
+                self._pause("our request budget is used up")
             if resp.status_code in (200, 404):
-                return resp
+                return resp.status_code, bytes(body)
             if resp.status_code in (500, 502, 503, 504):
-                last_problem = f"HTTP {resp.status_code}"
-                continue
+                if resp.status_code == 503:
+                    self._pause("HTTP 503")
+                raise Unavailable(f"PubChem is not available right now (HTTP {resp.status_code})")
             raise PubChemError(f"PubChem answered HTTP {resp.status_code}")
         raise Unavailable(f"PubChem is not reachable right now ({last_problem})")
 
     async def resolve_name(self, name: str) -> list[int]:
         """Compound name -> PubChem CIDs. POST keeps any character in the name out of the URL."""
-        try:
-            resp = await self._request("POST", "/compound/name/cids/JSON", data={"name": name})
-        except Unavailable:
-            cid = self.snapshots.cid_for_name(name)
-            if cid is not None:
-                return [cid]
-            raise
-        if resp.status_code == 404:
+        key = name.strip().lower()
+        cached = self._names.get(key)
+        if cached is None:
+            try:
+                status, body = await self._request(
+                    "POST", "/compound/name/cids/JSON", data={"name": name}
+                )
+            except Unavailable:
+                cid = self.snapshots.cid_for_name(name)
+                if cid is not None:
+                    return [cid]
+                raise
+            cids = []
+            if status == 200:
+                raw = json.loads(body).get("IdentifierList", {}).get("CID", [])
+                cids = [int(c) for c in raw if int(c) > 0]
+            cached = self._names[key] = cids or _MISSING
+        if cached is _MISSING:
             raise NotFound(f"No PubChem compound found for the name '{name}'")
-        return list(resp.json().get("IdentifierList", {}).get("CID", []))
+        return cached
 
     async def title(self, cid: int) -> str:
         """The compound's PubChem title; raises NotFound if the CID does not exist."""
-        if cid in self._titles:
-            return self._titles[cid]
-        resp = await self._request("GET", f"/compound/cid/{cid}/property/Title/JSON")
-        if resp.status_code == 404:
+        cached = self._titles.get(cid)
+        if cached is None:
+            status, body = await self._request("GET", f"/compound/cid/{cid}/property/Title/JSON")
+            if status == 404:
+                cached = _MISSING
+            else:
+                props = json.loads(body).get("PropertyTable", {}).get("Properties", [{}])
+                cached = props[0].get("Title") or f"CID {cid}"
+            self._titles[cid] = cached
+        if cached is _MISSING:
             raise NotFound(f"No PubChem compound with CID {cid}")
-        props = resp.json().get("PropertyTable", {}).get("Properties", [{}])
-        title = props[0].get("Title") or f"CID {cid}"
-        self._titles[cid] = title
-        return title
+        return cached
 
     async def bioactivity(self, cid: int) -> BioactivityResult:
-        """All bioactivity rows for a CID, from cache, PubChem or a bundled snapshot."""
+        """The bioactivity table for a CID, from cache, PubChem or a bundled snapshot."""
         lock = self._key_locks.get(cid)
         if lock is None:
             lock = self._key_locks[cid] = asyncio.Lock()
@@ -265,21 +306,34 @@ class PubChemClient:
                     raise
                 log.warning("serving snapshot for CID %s", cid)
                 return snapshot
-            if len(result.csv_text) < self.settings.cache_bytes:
+            if len(result.csv_gz) < self.settings.cache_bytes:
                 self._cache[cid] = result
             return result
+
+    async def rows(self, result: BioactivityResult) -> list[dict]:
+        """Parsed rows; parsing runs in a thread and recent results are kept parsed."""
+        key = (result.cid, result.source, result.retrieved_at)
+        rows = self._parsed.get(key)
+        if rows is None:
+            rows = await asyncio.to_thread(_parse_gz, result.csv_gz)
+            self._parsed[key] = rows
+        return rows
 
     async def _fetch(self, cid: int) -> BioactivityResult:
         title = await self.title(cid)
         path = f"/compound/cid/{cid}/assaysummary/CSV"
-        resp = await self._request("GET", path)
+        status, body = await self._request("GET", path)
         # A 404 here means "no assay data" for a compound that exists (title lookup passed).
-        text = "" if resp.status_code == 404 else resp.text
+        compressed = await asyncio.to_thread(gzip.compress, b"" if status == 404 else body, 6)
         return BioactivityResult(
             cid=cid,
             title=title,
-            csv_text=text,
+            csv_gz=compressed,
             source="pubchem",
             retrieved_at=_now(),
             upstream_url=f"{self.base}{path}",
         )
+
+
+def _parse_gz(data: bytes) -> list[dict]:
+    return parse_assay_summary(gzip.decompress(data).decode("utf-8"))

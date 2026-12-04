@@ -7,11 +7,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /srv
 
-# Install only the runtime dependencies declared in pyproject.toml; the app runs from source so
-# that data/snapshots stays next to app/.
+# Install the locked runtime dependencies (regenerate with: uv lock && uv export --frozen --no-dev
+# --no-emit-project -o requirements.lock); the app runs from source next to data/snapshots.
 COPY --from=ghcr.io/astral-sh/uv:0.10.4 /uv /usr/local/bin/uv
-COPY pyproject.toml ./
-RUN uv pip install --system --no-cache -r pyproject.toml
+COPY requirements.lock ./
+RUN uv pip install --system --no-cache --require-hashes -r requirements.lock
 
 COPY app ./app
 COPY data ./data

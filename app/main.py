@@ -75,7 +75,8 @@ async def security_headers(request: Request, call_next):
     if request.url.path == "/" or request.url.path.startswith("/static"):
         response.headers.setdefault(
             "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'",
+            "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
+            "form-action 'self'; frame-ancestors 'self' https://*.vhp4safety.nl",
         )
     return response
 
@@ -164,7 +165,7 @@ async def bioactivity(
         cid, other_cids = cids[0], cids[1:]
 
     result = await client.bioactivity(cid)
-    rows = result.rows()
+    rows = await client.rows(result)
     counts = Counter((r["outcome"] or "Unspecified").lower() for r in rows)
 
     if outcome:
